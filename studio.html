@@ -15,12 +15,14 @@
 </details></section>
 <div id=workspace hidden>
 <section><h2>Voice track</h2><p>Edit individual cues before recording. Make a new take to try different phrasing, or edit the wording and render again.</p>
-<div class=row><button id=all class=go>Render remaining</button><button id=cancel hidden>Stop after cue</button><label>Pause <select id=pause><option value=0>None</option><option value=300>0.3 s</option><option value=600 selected>0.6 s</option><option value=1000>1 s</option><option value=2000>2 s</option></select></label><button id=mix>Play sequence</button><button id=download>Export ZIP</button></div>
+<div class=row><button id=all class=go>Render remaining</button><button id=cancel hidden>Stop after cue</button><label>Pause <select id=pause><option value=0>None</option><option value=300>0.3 s</option><option value=600 selected>0.6 s</option><option value=1000>1 s</option><option value=2000>2 s</option></select></label><button id=mix>Play sequence</button></div>
+<div class=row style="margin-top:14px"><label>Save as <select id=format><option value=m4a>M4A · AAC 96 kbps</option><option value=mp3>MP3 · 128 kbps</option><option value=wav>WAV · 48 kHz PCM</option></select></label>
+<button id=track class=go>Save narration</button><button id=download>Export ZIP</button></div>
 <audio id=mixPlayer controls hidden></audio><p id=progress class=stat></p>
 </section>
 <div id=cues></div><button id=add>+ Add cue</button>
 </div>
-<footer>Audio is rendered on your configured Voicebox server. Save your script before closing. Rendered takes stay in the local audio cache. Export includes mono 48 kHz WAV files and cue-level SRT timing.</footer>
+<footer>Audio is rendered on your configured Voicebox server. Save your script before closing. Rendered takes stay in the local audio cache. Save narration downloads one file. Export ZIP includes the full track, clips, script and cue-level SRT timing.</footer>
 </main>
 <script>
 const $=id=>document.getElementById(id)
@@ -39,13 +41,13 @@ function update(){
  let done=rows.filter(r=>r.key).length
  $('workspace').hidden=!rows.length
  $('progress').textContent=done+' of '+rows.length+' ready · '+Math.round(rows.reduce((s,r)=>s+r.seconds,0)+Math.max(0,done-1)*Number($('pause').value)/1000)+' s rendered including pauses'
- for(const id of ['mix','download'])$(id).disabled=busy||!done||done!==rows.length
+ for(const id of ['mix','track','download'])$(id).disabled=busy||!done||done!==rows.length
  $('all').disabled=busy||done===rows.length
- for(const id of ['choose','split','add','pause','script','save'])$(id).disabled=busy
+ for(const id of ['choose','split','add','pause','script','save','format'])$(id).disabled=busy
  for(const [i,r] of rows.entries()){
   r.num.textContent='CUE '+String(i+1).padStart(2,'0')
   r.text.disabled=r.make.disabled=r.remove.disabled=busy
-  r.link.download=title()+'-'+(i+1)+'.wav'
+  r.link.disabled=busy; r.link.textContent='Save '+$('format').value.toUpperCase()
   r.make.textContent=r.key?'New take':'Render cue'
   r.info.textContent=r.text.value.length+' / 400'+(r.key?' · '+r.seconds.toFixed(1)+' s':'')
  }
@@ -58,10 +60,17 @@ function clear(r){
 function sync(){dirty=true;$('script').value=rows.map(r=>r.text.value).join('\n\n');count();update()}
 function add(text){
  const card=document.createElement('article')
- card.innerHTML='<div class="row spread"><small></small><span class="stat"></span></div><textarea rows="3" aria-label="Cue text"></textarea><div class=row><button class=go>Render cue</button><audio controls hidden></audio><a hidden>Save WAV</a><button class=remove>Remove</button></div>'
+ card.innerHTML='<div class="row spread"><small></small><span class="stat"></span></div><textarea rows="3" aria-label="Cue text"></textarea><div class=row><button class=go>Render cue</button><audio controls hidden></audio><button class=clip hidden>Save clip</button><button class=remove>Remove</button></div>'
  const q=s=>card.querySelector(s)
- const r={card,num:q('small'),info:q('span'),text:q('textarea'),player:q('audio'),make:q('.go'),remove:q('.remove'),link:q('a'),key:'',seconds:0}
+ const r={card,num:q('small'),info:q('span'),text:q('textarea'),player:q('audio'),make:q('.go'),remove:q('.remove'),link:q('.clip'),key:'',seconds:0}
  r.text.value=text;r.text.oninput=()=>{clear(r);sync()}
+ r.link.onclick=()=>job(async()=>{
+  const format=$('format').value
+  note('Preparing '+format.toUpperCase()+' clip…')
+  const audio=await request('clip',{key:r.key,format},true)
+  download(audio,title()+'-'+(rows.indexOf(r)+1)+'.'+format)
+  note('Clip ready. Check your downloads.')
+ })
  r.make.onclick=()=>job(()=>render(r))
  r.remove.onclick=()=>{if(r.text.value&&!confirm('Remove this cue from the script?'))return;clear(r);card.remove();rows.splice(rows.indexOf(r),1);sync()}
  rows.push(r);$('cues').append(card)
@@ -78,8 +87,8 @@ async function render(r){
  const out=await request('render',{text:r.text.value,take:r.key?crypto.randomUUID():''})
  const bytes=Uint8Array.from(atob(out.audio),x=>x.charCodeAt(0))
  clear(r);r.seconds=(bytes.length-44)/96000;r.key=out.key
- r.link.href=r.player.src=URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}))
- r.player.hidden=r.link.hidden=false;r.card.classList.add('ready');update();note('Cue '+i+' ready. Listen or save the WAV.')
+ r.player.src=URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}))
+ r.player.hidden=r.link.hidden=false;r.card.classList.add('ready');update();note('Cue '+i+' ready. Listen or save the clip.')
 }
 function count(){$('count').textContent=($('script').value.match(/\S+/g)||[]).length+' words'}
 function replaceScript(text){
@@ -108,10 +117,13 @@ $('all').onclick=()=>job(async()=>{stop=false;$('cancel').hidden=false;for(let r
 $('cancel').onclick=()=>{stop=true;note('Stopping after the current cue.')}
 $('pause').onchange=()=>{resetMix();update()}
 $('title').oninput=update
+$('format').onchange=update
 $('save').onclick=()=>{download(new Blob([$('script').value],{type:'text/plain'}),title()+'.txt');dirty=false}
-for(const id of ['mix','download'])$(id).onclick=()=>job(async()=>{
- const b=await request(id==='mix'?'mix':'export',{items:rows.map(r=>({text:r.text.value,key:r.key})),pause:$('pause').value},true)
- if(id==='download')download(b,title()+'.zip')
+for(const id of ['mix','track','download'])$(id).onclick=()=>job(async()=>{
+ const format=$('format').value
+ if(id!=='mix')note('Preparing '+format.toUpperCase()+' audio locally…')
+ const b=await request(id==='download'?'export':id,{format,items:rows.map(r=>({text:r.text.value,key:r.key})),pause:$('pause').value},true)
+ if(id!=='mix'){download(b,title()+'.'+(id==='track'?format:'zip'));note('Export ready. Check your downloads.')}
  else{resetMix();let a=$('mixPlayer');a.hidden=false;a.src=URL.createObjectURL(b);await a.play()}
 })
 document.addEventListener('play',e=>document.querySelectorAll('audio').forEach(a=>{if(a!==e.target)a.pause()}),true)

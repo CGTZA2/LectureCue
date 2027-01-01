@@ -52,6 +52,22 @@ def wav(pcm):
     return buf.getvalue()
 
 
+MIME = {"wav": "audio/wav", "m4a": "audio/mp4", "mp3": "audio/mpeg"}
+
+
+def encode(audio, fmt):
+    if fmt == "wav":
+        return audio
+    codec = {"m4a": ["-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"],
+             "mp3": ["-c:a", "libmp3lame", "-b:a", "128k"]}[fmt]
+    # Seekable output lets FFmpeg finalise the container and gapless metadata.
+    with tempfile.TemporaryDirectory() as folder:
+        output = Path(folder) / ("take." + fmt)
+        run(["ffmpeg", "-v", "error", "-nostdin", "-f", "wav", "-i", "pipe:0",
+             "-map_metadata", "-1", *codec, str(output)], audio)
+        return output.read_bytes()
+
+
 def split(text):
     result = []
     for paragraph in re.split(r'\n\s*\n', text):
@@ -169,17 +185,25 @@ class Handler(BaseHTTPRequestHandler):
                         tmp.write_bytes(audio)
                         tmp.replace(path)
                 return self.send(dict(key=key, audio=base64.b64encode(path.read_bytes()).decode()))
-            if action in ("mix", "export"):
+            fmt = x.get("format", "wav")
+            if fmt not in MIME:
+                raise ValueError("Choose M4A, MP3 or WAV.")
+            if action == "clip":
+                return self.send(encode(asset(x["key"]).read_bytes(), fmt), MIME[fmt])
+            if action in ("mix", "track", "export"):
                 audio, captions = mix(x["items"], int(x["pause"]))
                 if action == "mix":
                     return self.send(audio, "audio/wav")
+                audio = encode(audio, fmt)
+                if action == "track":
+                    return self.send(audio, MIME[fmt])
                 out = io.BytesIO()
                 with zipfile.ZipFile(out, "w") as z:
-                    z.writestr("narration.wav", audio)
+                    z.writestr(f"narration.{fmt}", audio)
                     z.writestr("cue-timing.srt", captions)
                     z.writestr("script.txt", "\n\n".join(t["text"] for t in x["items"]))
                     for i, item in enumerate(x["items"],1):
-                        z.writestr(f"clips/{i:03}.wav",asset(item["key"]).read_bytes())
+                        z.writestr(f"clips/{i:03}.{fmt}", encode(asset(item["key"]).read_bytes(), fmt))
                 return self.send(out.getvalue(), "application/zip")
             raise ValueError("Unknown action")
         except Exception as e:

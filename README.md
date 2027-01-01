@@ -21,13 +21,14 @@ For a second Mac, use an SSH destination such as `user@host.local` in server. Se
 - Paste text or import a UTF-8 TXT, Markdown, DOCX or searchable PDF. Markdown is read as plain text. DOCX extraction covers the document body. Check equations, tables and page headers. Image-only PDFs require separate OCR.
 - Put a blank line between slides. Choose **Prepare cues**. Longer blocks are split near sentence boundaries. Review the resulting cues before rendering.
 - Render one cue to check pronunciation. Use **Render remaining** for the full sequence. Voice synthesis can be slower than playback. An active cue finishes before cancellation.
-- Save a favourite WAV before changing a cue, rebuilding or requesting a new take. Save script downloads a text file. The current editing session and alternate take selections are not restored automatically.
-- Play the sequence and export a ZIP. It includes a combined mono 48 kHz PCM WAV, individual WAV files, script text and cue-level SRT timings. Audio is resampled to the editing rate. Timings reflect file durations and chosen pauses, not word alignment. Review captions and synchronise them with the final edit.
+- Save a favourite clip before changing a cue, rebuilding or requesting a new take. Save script downloads a text file. The current editing session and alternate take selections are not restored automatically.
+- Choose **Save as** to switch between M4A (AAC at 96 kbps, default), MP3 (128 kbps) and WAV (16-bit PCM). All use mono 48 kHz audio. Compression uses local FFmpeg with AAC and libmp3lame. Switching formats reuses the original WAV takes without synthesising the text again.
+- Choose **Save narration** for a single file, or save one cue using its own button. **Export ZIP** includes the combined track and individual clips in the selected format, script text and cue-level SRT timings. Timings reflect file durations and chosen pauses, not word alignment. Review captions and synchronise them with the final edit.
 
 ## Local data
 
 The studio has no analytics or cloud speech service. It sends text to your configured Voicebox instance. Use an offline server with local models if you require fully local inference. Browser extensions, backups and server logging are controlled separately. Only import trusted documents.
 
-Audio is cached in `~/Library/Application Support/LectureCue/audio`. Identical text and voice settings reuse the first take. Request a new take after changing a profile. To clear cached speech, first save exports and quit the app, then remove the cache folder. Keep settings, voices and course content outside the repository.
+Original WAV audio is cached in `~/Library/Application Support/LectureCue/audio`. Identical text and voice settings reuse the first take. Request a new take after changing a profile. To clear cached speech, first save exports and quit the app, then remove the cache folder. Keep settings, voices and course content outside the repository.
 
 Voicebox and model weights are separate projects with their own terms. This repository includes no voice, training data or course files.
