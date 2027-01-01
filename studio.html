@@ -1,0 +1,120 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>LectureCue · Narration studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f4ef;color:#143e39;font:16px/1.5 system-ui}header{background:#103f39;color:#fff;padding:18px 5%;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}strong{font-size:21px;letter-spacing:-.7px}strong span{color:#a4e4bd}main{max-width:1100px;margin:auto;padding:32px 24px}h1{font:clamp(34px,5vw,52px)/1.1 Georgia;margin:4px 0 22px}small{letter-spacing:1.6px;font-weight:650}p{margin:6px 0 15px;color:#47615e}section,article{background:white;border:1px solid #d6dfda;border-radius:16px;padding:22px;margin:12px 0}h2{font-size:19px;margin:0 0 6px}button,input,select,textarea,a{font:inherit}button,select,a{border-radius:9px;border:1px solid #b5c6be;color:#164c40;background:white;padding:9px 14px;cursor:pointer;text-decoration:none}button:hover,a:hover{background:#ebf6f0}button:disabled{opacity:.45;cursor:default}.go{background:#14604e;color:white;border-color:#14604e}.go:hover{background:#19483e}textarea{width:100%;padding:14px;border:1px solid #c7d3cc;border-radius:9px;resize:vertical;font-size:17px;line-height:1.55;background:#fcfcfa;margin:8px 0}#script{min-height:170px}input{border:0;background:none;color:inherit}#title{font:bold 20px system-ui;width:min(100%,380px);border-bottom:1px solid #b5c6be;padding:7px}.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.spread{justify-content:space-between}audio{height:40px;max-width:100%}article{border-left:5px solid #b5c6be}article.ready{border-left-color:#238568}.stat{font-size:14px;color:#44665b}#notice{position:sticky;top:8px;background:#e1ede3;border:1px solid #c5ded0;border-radius:10px;padding:12px 16px;z-index:2;overflow-wrap:anywhere}#notice.error{background:#fff1d6;color:#87320d}#mixPlayer{width:100%;margin-top:14px}[hidden]{display:none!important}summary{cursor:pointer;font-weight:600}footer{margin:36px 0;color:#4c6a60;font-size:14px}
+</style>
+<header><strong>Lecture<span>Cue</span></strong><div>Local studio　·　<span id=voice>Connecting…</span></div></header>
+<main>
+<small>COURSE AUDIO</small><h1>Narration studio</h1>
+<div class="row spread"><input id=title value="Untitled lecture" aria-label="Project name" maxlength=100><button id=save>Save script</button></div>
+<p id=notice role=status>Start with a few sentences to hear the voice.</p>
+<section><details open id=source><summary>Script & documents</summary>
+<p>Paste text or import a file. Leave a blank line between slides. Check extracted text for page numbers, equations and abbreviations.</p>
+<div class=row><button id=choose>Import document</button><input hidden type=file id=file accept=".txt,.md,.pdf,.docx"><span class=stat>TXT · Markdown · DOCX · text PDF, up to 30 MB</span></div>
+<textarea id=script aria-label="Script" placeholder="Welcome to today's lecture. Let's begin with a question…"></textarea>
+<div class="row spread"><button class=go id=split>Prepare cues</button><span id=count class=stat></span></div>
+</details></section>
+<div id=workspace hidden>
+<section><h2>Voice track</h2><p>Edit individual cues before recording. Make a new take to try different phrasing, or edit the wording and render again.</p>
+<div class=row><button id=all class=go>Render remaining</button><button id=cancel hidden>Stop after cue</button><label>Pause <select id=pause><option value=0>None</option><option value=300>0.3 s</option><option value=600 selected>0.6 s</option><option value=1000>1 s</option><option value=2000>2 s</option></select></label><button id=mix>Play sequence</button><button id=download>Export ZIP</button></div>
+<audio id=mixPlayer controls hidden></audio><p id=progress class=stat></p>
+</section>
+<div id=cues></div><button id=add>+ Add cue</button>
+</div>
+<footer>Audio is rendered on your configured Voicebox server. Save your script before closing. Rendered takes stay in the local audio cache. Export includes mono 48 kHz WAV files and cue-level SRT timing.</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+let busy=false,stop=false,rows=[],dirty=false
+function note(s,err=false){$('notice').textContent=s;$('notice').className=err?'error':''}
+async function request(action,data={},binary=false){
+ let res=await fetch(location.pathname,{method:'POST',body:JSON.stringify({action,...data})})
+ if(!res.ok){let error=await res.json();throw Error(error.error||'Request failed')}
+ return binary?res.blob():res.json()
+}
+function download(blob,name){
+ let link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+}
+function title(){return $('title').value.trim().replace(/[^\p{L}\p{N} _.-]/gu,'_')||'Lecture'}
+function update(){
+ let done=rows.filter(r=>r.key).length
+ $('workspace').hidden=!rows.length
+ $('progress').textContent=done+' of '+rows.length+' ready · '+Math.round(rows.reduce((s,r)=>s+r.seconds,0)+Math.max(0,done-1)*Number($('pause').value)/1000)+' s rendered including pauses'
+ for(const id of ['mix','download'])$(id).disabled=busy||!done||done!==rows.length
+ $('all').disabled=busy||done===rows.length
+ for(const id of ['choose','split','add','pause','script','save'])$(id).disabled=busy
+ for(const [i,r] of rows.entries()){
+  r.num.textContent='CUE '+String(i+1).padStart(2,'0')
+  r.text.disabled=r.make.disabled=r.remove.disabled=busy
+  r.link.download=title()+'-'+(i+1)+'.wav'
+  r.make.textContent=r.key?'New take':'Render cue'
+  r.info.textContent=r.text.value.length+' / 400'+(r.key?' · '+r.seconds.toFixed(1)+' s':'')
+ }
+}
+function resetMix(){let a=$('mixPlayer');a.pause();if(a.src)URL.revokeObjectURL(a.src);a.removeAttribute('src');a.hidden=true}
+function clear(r){
+ resetMix();r.player.pause();if(r.player.src)URL.revokeObjectURL(r.player.src)
+ r.player.removeAttribute('src');r.link.hidden=r.player.hidden=true;r.key='';r.seconds=0;r.card.classList.remove('ready')
+}
+function sync(){dirty=true;$('script').value=rows.map(r=>r.text.value).join('\n\n');count();update()}
+function add(text){
+ const card=document.createElement('article')
+ card.innerHTML='<div class="row spread"><small></small><span class="stat"></span></div><textarea rows="3" aria-label="Cue text"></textarea><div class=row><button class=go>Render cue</button><audio controls hidden></audio><a hidden>Save WAV</a><button class=remove>Remove</button></div>'
+ const q=s=>card.querySelector(s)
+ const r={card,num:q('small'),info:q('span'),text:q('textarea'),player:q('audio'),make:q('.go'),remove:q('.remove'),link:q('a'),key:'',seconds:0}
+ r.text.value=text;r.text.oninput=()=>{clear(r);sync()}
+ r.make.onclick=()=>job(()=>render(r))
+ r.remove.onclick=()=>{if(r.text.value&&!confirm('Remove this cue from the script?'))return;clear(r);card.remove();rows.splice(rows.indexOf(r),1);sync()}
+ rows.push(r);$('cues').append(card)
+}
+async function job(fn){
+ if(busy)return
+ busy=true;update()
+ try{await fn()}catch(e){note(e.message,true)}
+ finally{busy=false;$('cancel').hidden=true;update()}
+}
+async function render(r){
+ const i=rows.indexOf(r)+1
+ note('Rendering cue '+i+' of '+rows.length+' on Voicebox. Keep this tab open.')
+ const out=await request('render',{text:r.text.value,take:r.key?crypto.randomUUID():''})
+ const bytes=Uint8Array.from(atob(out.audio),x=>x.charCodeAt(0))
+ clear(r);r.seconds=(bytes.length-44)/96000;r.key=out.key
+ r.link.href=r.player.src=URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}))
+ r.player.hidden=r.link.hidden=false;r.card.classList.add('ready');update();note('Cue '+i+' ready. Listen or save the WAV.')
+}
+function count(){$('count').textContent=($('script').value.match(/\S+/g)||[]).length+' words'}
+function replaceScript(text){
+ for(const r of rows)clear(r)
+ rows=[];$('cues').replaceChildren();$('script').value=text;dirty=true;count();update()
+}
+$('script').oninput=()=>{if(rows.length)replaceScript($('script').value);dirty=true;count();note('Prepare cues after editing the script. Export new takes before rebuilding.')}
+$('choose').onclick=()=>$('file').click()
+$('file').onchange=()=>job(async()=>{
+ const f=$('file').files[0];$('file').value='';if(!f)return
+ if(f.size>30*1024*1024)throw Error('Choose a file smaller than 30 MB.')
+ if($('script').value&&!confirm('Replace the current script and cues?'))return
+ const data=await new Promise((ok,no)=>{let reader=new FileReader();reader.onload=()=>ok(reader.result.split(',')[1]);reader.onerror=no;reader.readAsDataURL(f)})
+ let result=await request('import',{ext:f.name.split('.').pop().toLowerCase(),data})
+ if(!result.text.trim())throw Error('No selectable text found. Scanned pages need OCR first.')
+ replaceScript(result.text);$('title').value=f.name.replace(/\.[^.]+$/,'');note('Review the text, then select Prepare cues.')
+})
+$('split').onclick=()=>job(async()=>{
+ if(rows.some(r=>r.key)&&!confirm('Rebuild cues? Save any alternate takes first.'))return
+ let result=await request('split',{text:$('script').value})
+ replaceScript($('script').value);result.lines.forEach(add);$('source').open=false
+ note('Try the first cue, then render the rest when ready.')
+})
+$('add').onclick=()=>{add('');resetMix();sync();rows.at(-1).text.focus()}
+$('all').onclick=()=>job(async()=>{stop=false;$('cancel').hidden=false;for(let r of rows){if(stop)break;if(!r.key)await render(r)}note(stop?'Paused after the current cue.':'Sequence ready to play or export.')})
+$('cancel').onclick=()=>{stop=true;note('Stopping after the current cue.')}
+$('pause').onchange=()=>{resetMix();update()}
+$('title').oninput=update
+$('save').onclick=()=>{download(new Blob([$('script').value],{type:'text/plain'}),title()+'.txt');dirty=false}
+for(const id of ['mix','download'])$(id).onclick=()=>job(async()=>{
+ const b=await request(id==='mix'?'mix':'export',{items:rows.map(r=>({text:r.text.value,key:r.key})),pause:$('pause').value},true)
+ if(id==='download')download(b,title()+'.zip')
+ else{resetMix();let a=$('mixPlayer');a.hidden=false;a.src=URL.createObjectURL(b);await a.play()}
+})
+document.addEventListener('play',e=>document.querySelectorAll('audio').forEach(a=>{if(a!==e.target)a.pause()}),true)
+window.onbeforeunload=e=>{if(busy||dirty){e.preventDefault();e.returnValue=''}}
+request('init').then(x=>$('voice').textContent=x.voice||'Set up a voice in settings.json').catch(e=>note(e.message,true))
+</script></html>
