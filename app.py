@@ -3,6 +3,7 @@ import base64, hashlib, io, json, os, re, secrets, shlex, subprocess, sys
 import tempfile, threading, wave, webbrowser, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from pacing import PRESETS, assemble, phrases
 
 os.umask(0o077)
 HOME = Path.home() / "Library/Application Support/LectureCue"
@@ -118,6 +119,34 @@ def asset(key):
     return CACHE / (key + ".wav")
 
 
+def render(text, take="", pace="lecture"):
+    settings = [SERVER, PORT, VOICE, text, take]
+    if pace != "original":
+        if pace not in PRESETS:
+            raise ValueError("Unknown pacing preset")
+        chunks = list(phrases(text))
+        if len(chunks) > 1:
+            settings.extend(["pace-v1", pace])
+        else:
+            pace = "original"
+    key = hashlib.sha256(json.dumps(settings).encode()).hexdigest()[:32]
+    path = asset(key)
+    if not path.exists():
+        if pace == "original":
+            pcm = synthesize(text)
+        else:
+            def parts():
+                for phrase, kind in chunks:
+                    source = asset(render(phrase, take, "original"))
+                    with wave.open(str(source)) as w:
+                        yield w.readframes(w.getnframes()), kind
+            pcm = assemble(parts(), pace, RATE)
+        with tempfile.NamedTemporaryFile(dir=CACHE, delete=False) as tmp:
+            tmp.write(wav(pcm))
+        Path(tmp.name).replace(path)
+    return key
+
+
 def mix(items, pause):
     if not 0 <= pause <= 5000 or not 1 <= len(items) <= 500:
         raise ValueError("Invalid sequence")
@@ -176,14 +205,9 @@ class Handler(BaseHTTPRequestHandler):
                 text = x["text"].strip()
                 if not 0 < len(text) <= 400:
                     raise ValueError("Each cue needs 1 to 400 characters. Split long passages first.")
-                key = hashlib.sha256(json.dumps([SERVER, PORT, VOICE, text, x.get("take","")]).encode()).hexdigest()[:32]
-                path = asset(key)
                 with LOCK:
-                    if not path.exists():
-                        audio = wav(synthesize(text))
-                        tmp = path.with_suffix(".tmp")
-                        tmp.write_bytes(audio)
-                        tmp.replace(path)
+                    key = render(text, x.get("take", ""), x.get("pace", "original"))
+                path = asset(key)
                 return self.send(dict(key=key, audio=base64.b64encode(path.read_bytes()).decode()))
             fmt = x.get("format", "wav")
             if fmt not in MIME:

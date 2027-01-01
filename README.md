@@ -25,6 +25,14 @@ For a second Mac, use an SSH destination such as `user@host.local` in server. Se
 - Choose **Save as** to switch between M4A (AAC at 96 kbps, default), MP3 (128 kbps) and WAV (16-bit PCM). All use mono 48 kHz audio. Compression uses local FFmpeg with AAC and libmp3lame. Switching formats reuses the original WAV takes without synthesising the text again.
 - Choose **Save narration** for a single file, or save one cue using its own button. **Export ZIP** includes the combined track and individual clips in the selected format, script text and cue-level SRT timings. Timings reflect file durations and chosen pauses, not word alignment. Review captions and synchronise them with the final edit.
 
+## Punctuation and timing
+
+**Lecture** is the default. It targets at least 650 ms between sentences, 420 ms at colons, semicolons and spaced dashes, and 260 ms at commas between longer phrases. **Deliberate** increases those gaps to 900, 600 and 380 ms. **Original** sends each cue in one piece for the model’s own phrasing.
+
+Lecture and Deliberate synthesise phrases separately and add silence after accounting for quiet audio at phrase edges. This can change intonation and make the first render slower. The English punctuation rules skip common abbreviations and short list items but cannot recognise every context. Listen back before exporting. Change the preset and select **Apply pacing** or **Render remaining**. Switching between Lecture and Deliberate reuses the same phrase recordings.
+
+**Between cues** adds a separate gap at slide boundaries. No punctuation pause is added at the end of a cue. Timings in the SRT reflect the actual rendered audio.
+
 ## Local data
 
 The studio has no analytics or cloud speech service. It sends text to your configured Voicebox instance. Use an offline server with local models if you require fully local inference. Browser extensions, backups and server logging are controlled separately. Only import trusted documents.

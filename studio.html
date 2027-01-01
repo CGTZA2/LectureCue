@@ -15,7 +15,9 @@
 </details></section>
 <div id=workspace hidden>
 <section><h2>Voice track</h2><p>Edit individual cues before recording. Make a new take to try different phrasing, or edit the wording and render again.</p>
-<div class=row><button id=all class=go>Render remaining</button><button id=cancel hidden>Stop after cue</button><label>Pause <select id=pause><option value=0>None</option><option value=300>0.3 s</option><option value=600 selected>0.6 s</option><option value=1000>1 s</option><option value=2000>2 s</option></select></label><button id=mix>Play sequence</button></div>
+<div class=row><label>Punctuation <select id=pace><option value=original>Original</option><option value=lecture selected>Lecture</option><option value=deliberate>Deliberate</option></select></label><label>Between cues <select id=pause><option value=0>None</option><option value=300>0.3 s</option><option value=600 selected>0.6 s</option><option value=1000>1 s</option><option value=2000>2 s</option></select></label></div>
+<p class=stat id=paceInfo></p>
+<div class=row><button id=all class=go>Render remaining</button><button id=cancel hidden>Stop after cue</button><button id=mix>Play sequence</button></div>
 <div class=row style="margin-top:14px"><label>Save as <select id=format><option value=m4a>M4A · AAC 96 kbps</option><option value=mp3>MP3 · 128 kbps</option><option value=wav>WAV · 48 kHz PCM</option></select></label>
 <button id=track class=go>Save narration</button><button id=download>Export ZIP</button></div>
 <audio id=mixPlayer controls hidden></audio><p id=progress class=stat></p>
@@ -37,19 +39,28 @@ function download(blob,name){
  let link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
 }
 function title(){return $('title').value.trim().replace(/[^\p{L}\p{N} _.-]/gu,'_')||'Lecture'}
+const needsRender=r=>!r.key||r.pace!==$('pace').value
 function update(){
- let done=rows.filter(r=>r.key).length
+ $('paceInfo').textContent={
+ original:'Use the voice model’s own pauses within each cue.',
+ lecture:'Allow 0.65 s between sentences, 0.42 s at major clauses and 0.26 s at eligible commas.',
+ deliberate:'Allow 0.9 s between sentences, 0.6 s at major clauses and 0.38 s at eligible commas.'
+ }[$('pace').value]
+ let done=rows.filter(r=>!needsRender(r)).length
  $('workspace').hidden=!rows.length
- $('progress').textContent=done+' of '+rows.length+' ready · '+Math.round(rows.reduce((s,r)=>s+r.seconds,0)+Math.max(0,done-1)*Number($('pause').value)/1000)+' s rendered including pauses'
+ $('progress').textContent=done+' of '+rows.length+' ready · '+Math.round(rows.reduce((s,r)=>s+(needsRender(r)?0:r.seconds),0)+Math.max(0,done-1)*Number($('pause').value)/1000)+' s rendered including pauses'
  for(const id of ['mix','track','download'])$(id).disabled=busy||!done||done!==rows.length
  $('all').disabled=busy||done===rows.length
- for(const id of ['choose','split','add','pause','script','save','format'])$(id).disabled=busy
+ for(const id of ['choose','split','add','pace','pause','script','save','format'])$(id).disabled=busy
  for(const [i,r] of rows.entries()){
   r.num.textContent='CUE '+String(i+1).padStart(2,'0')
   r.text.disabled=r.make.disabled=r.remove.disabled=busy
+  r.card.classList.toggle('ready',!needsRender(r))
+  r.player.hidden=needsRender(r)
+  r.link.hidden=needsRender(r)
   r.link.disabled=busy; r.link.textContent='Save '+$('format').value.toUpperCase()
-  r.make.textContent=r.key?'New take':'Render cue'
-  r.info.textContent=r.text.value.length+' / 400'+(r.key?' · '+r.seconds.toFixed(1)+' s':'')
+  r.make.textContent=!r.key?'Render cue':needsRender(r)?'Apply pacing':'New take'
+  r.info.textContent=r.text.value.length+' / 400'+(r.key&&needsRender(r)?' · pacing changed':r.key?' · '+r.seconds.toFixed(1)+' s':'')
  }
 }
 function resetMix(){let a=$('mixPlayer');a.pause();if(a.src)URL.revokeObjectURL(a.src);a.removeAttribute('src');a.hidden=true}
@@ -84,7 +95,9 @@ async function job(fn){
 async function render(r){
  const i=rows.indexOf(r)+1
  note('Rendering cue '+i+' of '+rows.length+' on Voicebox. Keep this tab open.')
- const out=await request('render',{text:r.text.value,take:r.key?crypto.randomUUID():''})
+ const pace=$('pace').value,take=!r.key?'':needsRender(r)?r.take:crypto.randomUUID()
+ const out=await request('render',{text:r.text.value,take,pace})
+ r.take=take;r.pace=pace
  const bytes=Uint8Array.from(atob(out.audio),x=>x.charCodeAt(0))
  clear(r);r.seconds=(bytes.length-44)/96000;r.key=out.key
  r.player.src=URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}))
@@ -113,8 +126,14 @@ $('split').onclick=()=>job(async()=>{
  note('Try the first cue, then render the rest when ready.')
 })
 $('add').onclick=()=>{add('');resetMix();sync();rows.at(-1).text.focus()}
-$('all').onclick=()=>job(async()=>{stop=false;$('cancel').hidden=false;for(let r of rows){if(stop)break;if(!r.key)await render(r)}note(stop?'Paused after the current cue.':'Sequence ready to play or export.')})
+$('all').onclick=()=>job(async()=>{stop=false;$('cancel').hidden=false;for(let r of rows){if(stop)break;if(needsRender(r))await render(r)}note(stop?'Paused after the current cue.':'Sequence ready to play or export.')})
 $('cancel').onclick=()=>{stop=true;note('Stopping after the current cue.')}
+$('pace').onchange=()=>{
+ resetMix()
+ for(const r of rows)r.player.pause()
+ update()
+ note(rows.some(r=>r.key&&needsRender(r))?'Select Apply pacing on one cue or Render remaining for the sequence.':'Punctuation setting selected.')
+}
 $('pause').onchange=()=>{resetMix();update()}
 $('title').oninput=update
 $('format').onchange=update
